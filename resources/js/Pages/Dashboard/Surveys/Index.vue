@@ -1,6 +1,16 @@
 <template>
   <DashboardLayout :page-title="t.pageTitle">
     <div class="space-y-6" :dir="isAr ? 'rtl' : 'ltr'">
+      <div class="flex justify-end">
+        <Link
+          :href="$route('dashboard.surveys.report')"
+          class="inline-flex items-center gap-2 px-4 py-2 bg-green-800 text-white rounded-md text-sm font-semibold hover:bg-green-900 shadow-sm"
+        >
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z"/></svg>
+          {{ t.generalReport }}
+        </Link>
+      </div>
+
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div v-for="card in cards" :key="card.label" class="bg-white rounded-lg shadow p-4">
           <p class="text-sm text-gray-500">{{ card.label }}</p>
@@ -139,6 +149,7 @@ const t = computed(() => {
   if (!isAr.value) {
     return {
       pageTitle: 'Survey Results',
+      generalReport: 'General Report',
       search: 'Search',
       searchPlaceholder: 'Customer, email, mobile, record no.',
       status: 'Status',
@@ -166,6 +177,7 @@ const t = computed(() => {
   }
   return {
     pageTitle: 'نتائج الاستبيانات',
+    generalReport: 'التقرير العام',
     search: 'بحث',
     searchPlaceholder: 'العميل، البريد، الجوال، رقم السجل',
     status: 'الحالة',

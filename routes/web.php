@@ -97,6 +97,7 @@ Route::middleware(['auth'])->group(function () {
     // Customer routes - Restricted for lab role
     Route::middleware('restrict.lab')->group(function () {
         Route::get('/dashboard/surveys', [CustomerSurveyController::class, 'index'])->name('dashboard.surveys.index');
+        Route::get('/dashboard/surveys/report', [CustomerSurveyController::class, 'report'])->name('dashboard.surveys.report');
         Route::get('/dashboard/surveys/{survey}', [CustomerSurveyController::class, 'show'])->name('dashboard.surveys.show');
 
         Route::get('/dashboard/customers', [DashboardController::class, 'customers'])->name('dashboard.customers');

@@ -88,6 +88,138 @@ class CustomerSurveyController extends Controller
         ]);
     }
 
+    public function report(Request $request)
+    {
+        $this->ensureStaff();
+
+        $from = $this->parseDate($request->query('from'));
+        $to = $this->parseDate($request->query('to'));
+
+        $invitationQuery = CustomerSurveyInvitation::query();
+        $responseQuery = CustomerSurveyResponse::query()->with('invitation:id,test_request_id,customer_name');
+
+        if ($from) {
+            $invitationQuery->where('sent_at', '>=', $from->copy()->startOfDay());
+            $responseQuery->where('created_at', '>=', $from->copy()->startOfDay());
+        }
+        if ($to) {
+            $invitationQuery->where('sent_at', '<=', $to->copy()->endOfDay());
+            $responseQuery->where('created_at', '<=', $to->copy()->endOfDay());
+        }
+
+        $sent = (clone $invitationQuery)->count();
+        $responses = $responseQuery->orderBy('created_at')->get();
+        $total = $responses->count();
+
+        $questions = [];
+        $keys = [
+            'service_quality' => 'service_quality_rating',
+            'delivery_time' => 'delivery_time_rating',
+            'report_quality' => 'report_quality_rating',
+        ];
+
+        foreach ($keys as $key => $column) {
+            $values = $responses->pluck($column)->map(fn ($v) => (int) $v);
+            $distribution = [];
+            foreach ([1, 2, 3, 4, 5] as $star) {
+                $distribution[$star] = $values->filter(fn ($v) => $v === $star)->count();
+            }
+            $avg = $total > 0 ? round($values->avg(), 2) : null;
+            $satisfied = $values->filter(fn ($v) => $v >= 4)->count();
+            $questions[] = [
+                'key' => $key,
+                'average' => $avg,
+                'satisfaction' => $avg !== null ? round(($avg / 5) * 100, 1) : null,
+                'satisfied_rate' => $total > 0 ? round(($satisfied / $total) * 100, 1) : null,
+                'distribution' => $distribution,
+            ];
+        }
+
+        $answered = collect($questions)->filter(fn ($q) => $q['average'] !== null);
+        $overallAverage = $answered->isNotEmpty() ? round($answered->avg('average'), 2) : null;
+        $overallSatisfaction = $overallAverage !== null ? round(($overallAverage / 5) * 100, 1) : null;
+
+        $overallDistribution = [1 => 0, 2 => 0, 3 => 0, 4 => 0, 5 => 0];
+        foreach ($questions as $q) {
+            foreach ($q['distribution'] as $star => $count) {
+                $overallDistribution[$star] += $count;
+            }
+        }
+
+        $satisfiedAnswers = $overallDistribution[4] + $overallDistribution[5];
+        $totalAnswers = array_sum($overallDistribution);
+        $overallSatisfiedRate = $totalAnswers > 0 ? round(($satisfiedAnswers / $totalAnswers) * 100, 1) : null;
+
+        // Monthly trend
+        $trend = $responses
+            ->groupBy(fn ($r) => $r->created_at->format('Y-m'))
+            ->map(function ($group, $month) {
+                $avg = $group->map(fn ($r) => ($r->service_quality_rating + $r->delivery_time_rating + $r->report_quality_rating) / 3)->avg();
+
+                return [
+                    'month' => $month,
+                    'responses' => $group->count(),
+                    'satisfaction' => round(($avg / 5) * 100, 1),
+                    'service_quality' => round($group->avg('service_quality_rating') / 5 * 100, 1),
+                    'delivery_time' => round($group->avg('delivery_time_rating') / 5 * 100, 1),
+                    'report_quality' => round($group->avg('report_quality_rating') / 5 * 100, 1),
+                ];
+            })
+            ->sortKeys()
+            ->values();
+
+        $complaints = $responses->where('has_complaint', true);
+
+        $recentComplaints = $complaints
+            ->sortByDesc('created_at')
+            ->take(5)
+            ->map(fn ($r) => [
+                'id' => $r->invitation_id,
+                'customer_name' => $r->customer_name,
+                'details' => $r->complaint_details,
+                'date' => $r->created_at->toDateString(),
+            ])
+            ->values();
+
+        return Inertia::render('Dashboard/Surveys/Report', [
+            'filters' => [
+                'from' => $from?->toDateString(),
+                'to' => $to?->toDateString(),
+            ],
+            'summary' => [
+                'sent' => $sent,
+                'responses' => $total,
+                'response_rate' => $sent > 0 ? round(($total / $sent) * 100, 1) : 0,
+                'overall_average' => $overallAverage,
+                'overall_satisfaction' => $overallSatisfaction,
+                'satisfied_rate' => $overallSatisfiedRate,
+                'complaints' => $complaints->count(),
+                'complaint_rate' => $total > 0 ? round(($complaints->count() / $total) * 100, 1) : 0,
+                'languages' => [
+                    'ar' => $responses->where('language', 'ar')->count(),
+                    'en' => $responses->where('language', 'en')->count(),
+                ],
+            ],
+            'questions' => $questions,
+            'overall_distribution' => $overallDistribution,
+            'trend' => $trend,
+            'recent_complaints' => $recentComplaints,
+        ]);
+    }
+
+    private function parseDate($value): ?\Carbon\Carbon
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return null;
+        }
+
+        try {
+            return \Carbon\Carbon::parse($value);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
     public function show(CustomerSurveyInvitation $survey)
     {
         $this->ensureStaff();
